@@ -23,14 +23,15 @@ function render(){
  <div>${path.length-2} 单 · 配送顺序 ${path.slice(1,selected===i?-1:4).map(n=>`<em>${n}</em>`).join(' → ')}${selected===i?"":" …"}</div></button>`
  }).join('')
 
- city.innerHTML=base+routes.map(({path},i)=>{
+ if(data.mode==='road') $(".note").textContent="© OpenStreetMap contributors · 路网里程 · 连线示意"
+ city.innerHTML=(data.mode==='road'?'':base)+routes.map(({path},i)=>{
  const focus=selected===i
  const stops=path.slice(1,-1)
  return `<g data-id="${i}" opacity="${selected<0||focus?1:.06}">
  <polyline points="${(focus?path:stops).map(n=>points[n]).join(' ')}" stroke="${colors[i]}" stroke-width="${focus?3:2}" fill="none" stroke-linejoin="round"/>
  ${stops.map((n,j)=>`<g data-stop="${n}" transform="translate(${points[n]})"><circle r="${focus?7:3.2}" fill="${colors[i]}" stroke="white" stroke-width=".9"/>${focus?`<text y="3" fill="white" font-size="8" font-weight="bold" text-anchor="middle">${j+1}</text>`:''}</g>`).join('')}</g>`
  }).join('')+
- '<g transform="translate(450 270)" fill="#142f52" stroke="white" stroke-width="2"><path d="M-20 14V-9L0 -21L20 -9V14Z"/><path d="M-10 14V-4H10V14M-10 2H10M-10 8H10"/><rect x="-36" y="15" width="72" height="25" rx="6"/><text text-anchor="middle" y="32" font-size="14" fill="white" stroke="none">配送中心</text></g>'
+ `<g transform="translate(${points[0]})" fill="#142f52" stroke="white" stroke-width="2"><path d="M-20 14V-9L0 -21L20 -9V14Z"/><path d="M-10 14V-4H10V14M-10 2H10M-10 8H10"/><rect x="-36" y="15" width="72" height="25" rx="6"/><text text-anchor="middle" y="32" font-size="14" fill="white" stroke="none">配送中心</text></g>`
  document.querySelectorAll('.card').forEach((el,i)=>el.onclick=()=>select(i))
  icons()
 }
@@ -70,12 +71,16 @@ function edit(orders){
  $('dialog h2').textContent=orders?'订单管理':'参数设置'
  const field=(name,value,max)=>`<label>${name}<input type="number" required min="1" max="${max}" value="${value}"></label>`
  $('#fields').innerHTML=orders?plan.demands.map((d,i)=>field('订单 '+(i+1)+' (kg)',d,5000)).join(''):field('可用车辆 (辆)',plan.vehicles,100)+field('单车载重 (kg)',plan.capacity,5000)
- $('p').textContent=''
+ if(!orders){
+   $('#fields').insertAdjacentHTML('beforeend','<label>距离模式<select><option value="straight">模拟直线</option><option value="road">OSM 道路</option></select></label>')
+   $('select').value=plan.mode||'straight'
+ }
+ $('p').textContent='' 
  dialog.showModal()
  $('form').onsubmit=e=>{
  e.preventDefault()
  const values=Array.from(document.querySelectorAll('input'),el=>el.valueAsNumber)
- solve({...plan,...(orders?{demands:values}:{vehicles:values[0],capacity:values[1]})})
+ solve({...plan,...(orders?{demands:values}:{mode:$('select').value,vehicles:values[0],capacity:values[1]})})
  }
 }
 $('#orders').onclick=()=>edit(true)

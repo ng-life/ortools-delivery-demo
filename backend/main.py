@@ -3,7 +3,9 @@ from concurrent.futures import ProcessPoolExecutor
 from multiprocessing import get_context
 from os import getenv
 from itertools import repeat
-from math import hypot
+from pathlib import Path
+from typing import Literal
+import numpy as np
 from fastapi import FastAPI, HTTPException
 from ortools.constraint_solver import pywrapcp, routing_enums_pb2
 from pydantic import BaseModel, Field
@@ -23,7 +25,7 @@ points = [(450,270)] + [(x+rng.randint(-5,5),y+rng.randint(-5,5))
 weights = [rng.randint(20,38) for _ in range(1500)]
 
 
-def partition(ids, vehicles, loads, capacity):
+def partition(ids, vehicles, loads, capacity, points):
     # Split along the longer axis, targeting proportional demand.
     if vehicles <= 5:
         yield [0, *ids], vehicles
@@ -40,11 +42,25 @@ def partition(ids, vehicles, loads, capacity):
                 if total - subtotal + loads[i] <= capacity * (vehicles-left):
                     k -= 1
             break
-    yield from partition(ids[:k],left,loads,capacity)
-    yield from partition(ids[k:],vehicles-left,loads,capacity)
+    yield from partition(ids[:k],left,loads,capacity,points)
+    yield from partition(ids[k:],vehicles-left,loads,capacity,points)
+
+
+ROAD_FILE = Path(__file__).with_name("roads.npz")
+
+
+def dataset(mode, size):
+    if mode == "straight":
+        return points,straight(points),None
+    if not ROAD_FILE.exists():
+        raise HTTPException(422, "请按 README 生成道路矩阵后再使用路网模式。")
+    with np.load(ROAD_FILE) as road:
+        return (road["points"][:size].tolist(),road["d"][:size,:size],
+                road["gps"][:size].tolist())
 
 
 class Plan(BaseModel):
+    mode: Literal["straight","road"] = "straight"
     vehicles: int = Field(50, ge=1, le=100)
     capacity: int = Field(1000, ge=1, le=5000)
     demands: list[int] = Field(default=weights, min_length=1500, max_length=1500)
@@ -56,27 +72,26 @@ def solve(plan: Plan):
     if min(plan.demands) < 1 or max(loads) > plan.capacity or sum(loads) > plan.capacity * plan.vehicles:
         raise HTTPException(422, "请检查订单重量，或增加车辆数、单车载重。")
     start = perf_counter()
-    zones = list(partition(list(range(1,len(points))), plan.vehicles,loads,plan.capacity))
-    batches = pool.map(solve_zone, *zip(*zones), repeat(loads), repeat(plan.capacity))
+    coords,d,gps = dataset(plan.mode,len(loads))
+    zones = list(partition(list(range(1,len(coords))), plan.vehicles,loads,plan.capacity,coords))
+    matrices = (d[np.ix_(ids,ids)].tolist() for ids,_ in zones)
+    batches = pool.map(solve_zone, *zip(*zones), repeat(loads), repeat(plan.capacity), matrices)
     routes = []
     for zone, batch in enumerate(batches):
         if not batch:
             raise HTTPException(422, f"分区 {zone+1} 未找到可行解，请增加运力。")
         routes.extend(dict(route, zone=zone+1) for route in batch)
     initial = sum(r["meters"] for r in routes)
-    d = straight(points)
     swaps = exchange(routes,loads,plan.capacity,d)
     exchanged = sum(r["meters"] for r in routes)
     moves,reversals = improve(routes,loads,plan.capacity,d)
-    return dict(afterSwapMeters=exchanged,moves=moves,reversals=reversals,initialMeters=initial,swaps=swaps,routes=routes,points=points,demands=plan.demands,seconds=round(perf_counter()-start,3))
+    return dict(afterSwapMeters=exchanged,moves=moves,reversals=reversals,initialMeters=initial,swaps=swaps,routes=routes,points=coords,gps=gps,mode=plan.mode,demands=plan.demands,seconds=round(perf_counter()-start,3))
 
 
-def solve_zone(ids,count,loads,capacity):
-    local = [points[i] for i in ids]
-    manager = pywrapcp.RoutingIndexManager(len(local), count, 0)
+def solve_zone(ids,count,loads,capacity,distances):
+    manager = pywrapcp.RoutingIndexManager(len(ids), count, 0)
     model = pywrapcp.RoutingModel(manager)
     node = manager.IndexToNode
-    distances = [[round(hypot(x-a, y-b)*20) for a,b in local] for x,y in local]
     cost = model.RegisterTransitMatrix(distances)
     model.SetArcCostEvaluatorOfAllVehicles(cost)
     demand = model.RegisterUnaryTransitCallback(lambda i: loads[ids[node(i)]])

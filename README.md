@@ -37,3 +37,13 @@ Windows PowerShell 激活命令为 .venv\Scripts\Activate.ps1。接口文档见 
 
 ### 第五阶段 · 全车队优化
 每单尝试一次跨车移动，比较全车队其他可用车辆的所有插入位置，保留每辆出车车辆至少一单。每车再做最多八轮有向 2-opt。afterSwapMeters 记录全车队优化前里程，moves 和 reversals 记录移动和反转次数。启发式搜索不保证全局最优。
+
+### 第六阶段 · 真实道路距离
+
+在项目根目录运行以下命令，然后在参数设置中选择 OSM 道路（API 传入 mode 为 road）。默认 straight 仍可离线运行。道路模式将订单位置切换为摩纳哥路网中的模拟站点，gps 按经度、纬度返回，图中只画站间连线。两种模式使用不同站点，里程不宜直接比较。
+
+    pip install -r backend/road-requirements.txt
+    curl -fL https://download.geofabrik.de/europe/monaco-latest.osm.pbf -o monaco.osm.pbf
+    python -m backend.build_roads monaco.osm.pbf
+
+来源为 [Geofabrik](https://download.geofabrik.de/europe/monaco.html) 提供的 [© OpenStreetMap contributors，ODbL](https://www.openstreetmap.org/copyright)。生成的 backend/roads.npz 在本地使用。按机动车道路类型、基本通行权限和单行方向建立有向图，在最大强连通分量抽样，Dijkstra 计算最短路米数。不含转向限制、实时交通和货车专有限行，不能用于实际导航。仅适合小型区域文件。

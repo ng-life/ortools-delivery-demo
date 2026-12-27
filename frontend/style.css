@@ -77,3 +77,4 @@ em{width:auto;min-width:26px;padding:0 5px;border-radius:12px}
 .card div:last-child{font-size:12px;gap:5px}
 .card[aria-pressed=true] div:last-child{line-height:26px}
 @media(max-width:700px){aside{height:65vh}#stats b{font-size:18px}}
+select{display:block;width:100%;padding:10px;margin-top:6px;border:1px solid #ced7e5;border-radius:8px;background:white}

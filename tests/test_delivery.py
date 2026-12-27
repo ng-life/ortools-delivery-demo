@@ -41,3 +41,17 @@ class Delivery(unittest.TestCase):
         rows = [dict(path=[0,1,2,0],load=2),dict(path=[0,3,0],load=1)]
         self.assertEqual(improve(rows,[0,1,1,1],2,d)[0],1)
         self.assertEqual(sum(r["meters"] for r in rows),200)
+
+    @unittest.skipUnless(__import__('pathlib').Path('backend/roads.npz').exists(), "OSM matrix not built")
+    def test_road(self):
+        from backend.main import dataset
+        from backend.optimize import length
+        _,d,gps = dataset("road",1501)
+        self.assertTrue((d != d.T).any())
+        result = solve(Plan(mode="road"))
+        self.assertEqual(result["gps"],gps)
+        self.assertEqual(sorted(n for r in result["routes"] for n in r["path"] if n),list(range(1,1501)))
+        for r in result["routes"]:
+            self.assertEqual(r["meters"],length(r["path"],d))
+            self.assertLessEqual(r["load"],1000)
+        print("OSM",len(result["routes"]),sum(r["meters"] for r in result["routes"]))
