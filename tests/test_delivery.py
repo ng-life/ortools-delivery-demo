@@ -8,6 +8,8 @@ class Delivery(unittest.TestCase):
         result = solve(Plan())
         routes = result["routes"]
         print(result["seconds"], "s", sum(r["meters"] for r in routes), "m")
+        self.assertLessEqual(sum(r["meters"] for r in routes), result["initialMeters"])
+        print("swaps",result["swaps"])
         self.assertEqual(len(routes), 50)
         self.assertEqual(len({r["zone"] for r in routes}), 16)
         stops = []
@@ -22,3 +24,11 @@ class Delivery(unittest.TestCase):
     def test_overload(self):
         with self.assertRaises(HTTPException):
             solve(Plan(vehicles=2))
+
+    def test_exchange(self):
+        from backend.optimize import straight, exchange, length
+        d = straight([(0,0),(1,0),(-1,0),(-2,0),(2,0)])
+        rows = [dict(zone=z, path=p, meters=length(p,d),load=2)
+                for z,p in enumerate([[0,1,2,0],[0,3,4,0]])]
+        self.assertEqual(exchange(rows,[0,1,1,1,1],2,d),1)
+        self.assertEqual(sum(r["meters"] for r in rows),160)

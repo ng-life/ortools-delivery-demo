@@ -1,3 +1,4 @@
+from .optimize import straight, exchange
 from concurrent.futures import ProcessPoolExecutor
 from multiprocessing import get_context
 from os import getenv
@@ -62,7 +63,9 @@ def solve(plan: Plan):
         if not batch:
             raise HTTPException(422, f"分区 {zone+1} 未找到可行解，请增加运力。")
         routes.extend(dict(route, zone=zone+1) for route in batch)
-    return dict(routes=routes,points=points,demands=plan.demands,seconds=round(perf_counter()-start,3))
+    initial = sum(r["meters"] for r in routes)
+    swaps = exchange(routes,loads,plan.capacity,straight(points))
+    return dict(initialMeters=initial,swaps=swaps,routes=routes,points=points,demands=plan.demands,seconds=round(perf_counter()-start,3))
 
 
 def solve_zone(ids,count,loads,capacity):

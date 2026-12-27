@@ -31,3 +31,6 @@ Windows PowerShell 激活命令为 .venv\Scripts\Activate.ps1。接口文档见 
 
 ### 第三阶段 · 分区并行
 进程池按分区顺序汇总结果，zone 为车辆初始分区编号。环境变量 ZONE_WORKERS 控制每个 API 进程的求解进程数（默认 2，上限 8）。运行 python -m unittest discover -s tests -v 验证。
+
+### 第四阶段 · 跨区交换
+对邻近的跨区订单尝试两两互换，仅接受满足容量且总里程严格下降的方案。接口返回交换前总米数 initialMeters 和交换次数 swaps。
