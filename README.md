@@ -34,3 +34,6 @@ Windows PowerShell 激活命令为 .venv\Scripts\Activate.ps1。接口文档见 
 
 ### 第四阶段 · 跨区交换
 对邻近的跨区订单尝试两两互换，仅接受满足容量且总里程严格下降的方案。接口返回交换前总米数 initialMeters 和交换次数 swaps。
+
+### 第五阶段 · 全车队优化
+每单尝试一次跨车移动，比较全车队其他可用车辆的所有插入位置，保留每辆出车车辆至少一单。每车再做最多八轮有向 2-opt。afterSwapMeters 记录全车队优化前里程，moves 和 reversals 记录移动和反转次数。启发式搜索不保证全局最优。

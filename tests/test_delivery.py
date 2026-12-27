@@ -10,6 +10,8 @@ class Delivery(unittest.TestCase):
         print(result["seconds"], "s", sum(r["meters"] for r in routes), "m")
         self.assertLessEqual(sum(r["meters"] for r in routes), result["initialMeters"])
         print("swaps",result["swaps"])
+        self.assertLessEqual(sum(r["meters"] for r in routes),result["afterSwapMeters"])
+        print(result["initialMeters"],result["afterSwapMeters"],result["moves"],result["reversals"])
         self.assertEqual(len(routes), 50)
         self.assertEqual(len({r["zone"] for r in routes}), 16)
         stops = []
@@ -32,3 +34,10 @@ class Delivery(unittest.TestCase):
                 for z,p in enumerate([[0,1,2,0],[0,3,4,0]])]
         self.assertEqual(exchange(rows,[0,1,1,1,1],2,d),1)
         self.assertEqual(sum(r["meters"] for r in rows),160)
+
+    def test_global(self):
+        from backend.optimize import straight, improve
+        d = straight([(0,0),(2,0),(-2,0),(-3,0)])
+        rows = [dict(path=[0,1,2,0],load=2),dict(path=[0,3,0],load=1)]
+        self.assertEqual(improve(rows,[0,1,1,1],2,d)[0],1)
+        self.assertEqual(sum(r["meters"] for r in rows),200)
