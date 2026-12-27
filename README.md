@@ -1,23 +1,22 @@
 # OR-Tools 配送分车示例
 
-使用 Python 3.12 和 Node.js 22 或更高版本的 Node.js。在项目根目录打开两个终端。
+使用 Python 3.12、Node.js 22 或更高版本，以及 `uv`、`pnpm`（可通过 `mise` 安装）。在项目根目录打开两个终端。
 
 ## 终端一 · FastAPI 后端
 
-    python -m venv .venv
-    source .venv/bin/activate
-    pip install -r backend/requirements.txt
-    uvicorn backend.main:app --port 8000
+    uv venv --python 3.12 .venv
+    uv pip install -r backend/requirements.txt
+    uv run uvicorn backend.main:app --port 8000
 
-Windows PowerShell 激活命令为 .venv\Scripts\Activate.ps1。接口文档见 http://127.0.0.1:8000/docs 。
+接口文档见 http://127.0.0.1:8000/docs 。
 
 ## 终端二 · Web 前端
 
     cd frontend
-    npm ci
-    npm run dev
+    pnpm install --frozen-lockfile
+    pnpm dev
 
-打开 http://localhost:5173 。Vite 将 /api 请求转发到 8000 端口。独立部署时运行 npm run build 并托管 dist，配置反向代理将 /api/ 原路径转发至 FastAPI。
+打开 http://localhost:5173 。Vite 将 /api 请求转发到 8000 端口。独立部署时运行 pnpm build 并托管 dist，配置反向代理将 /api/ 原路径转发至 FastAPI。
 
 ## 示例操作
 
@@ -30,7 +29,7 @@ Windows PowerShell 激活命令为 .venv\Scripts\Activate.ps1。接口文档见 
 默认使用固定随机种子生成 1500 单，重量 20–38 kg，共 43299 kg。50 辆车各限载 1000 kg。总览隐藏仓库往返线，点击车辆显示往返线和站序，车辆卡片中的数字为订单编号。总里程始终包含往返仓库距离。
 
 ### 第三阶段 · 分区并行
-进程池按分区顺序汇总结果，zone 为车辆初始分区编号。环境变量 ZONE_WORKERS 控制每个 API 进程的求解进程数（默认 2，上限 8）。运行 python -m unittest discover -s tests -v 验证。
+进程池按分区顺序汇总结果，zone 为车辆初始分区编号。环境变量 ZONE_WORKERS 控制每个 API 进程的求解进程数（默认 2，上限 8）。运行 uv run python -m unittest discover -s tests -v 验证。
 
 ### 第四阶段 · 跨区交换
 对邻近的跨区订单尝试两两互换，仅接受满足容量且总里程严格下降的方案。接口返回交换前总米数 initialMeters 和交换次数 swaps。
@@ -42,9 +41,9 @@ Windows PowerShell 激活命令为 .venv\Scripts\Activate.ps1。接口文档见 
 
 在项目根目录运行以下命令，然后在参数设置中选择 OSM 道路（API 传入 mode 为 road）。默认 straight 仍可离线运行。道路模式将订单位置切换为摩纳哥路网中的模拟站点，gps 按经度、纬度返回，图中只画站间连线。两种模式使用不同站点，里程不宜直接比较。
 
-    pip install -r backend/road-requirements.txt
+    uv pip install -r backend/road-requirements.txt
     curl -fL https://download.geofabrik.de/europe/monaco-latest.osm.pbf -o monaco.osm.pbf
-    python -m backend.build_roads monaco.osm.pbf
+    uv run python -m backend.build_roads monaco.osm.pbf
 
 来源为 [Geofabrik](https://download.geofabrik.de/europe/monaco.html) 提供的 [© OpenStreetMap contributors，ODbL](https://www.openstreetmap.org/copyright)。生成的 backend/roads.npz 在本地使用。按机动车道路类型、基本通行权限和单行方向建立有向图，在最大强连通分量抽样，Dijkstra 计算最短路米数。不含转向限制、实时交通和货车专有限行，不能用于实际导航。仅适合小型区域文件。
 
@@ -71,7 +70,7 @@ POST /api/dispatch 接收上次规划的 mode、vehicles、capacity、demands、
 | baidu | 百度 routematrix/v2/driving | 服务端 AK | 5 × 10 |
 | tencent | 腾讯 ws/distance/v1/matrix | WebService Key | 10 × 10 |
 
-1. 更新依赖 `pip install -r backend/requirements.txt`。可先运行 `python -m backend.providers`，只请求上海一对起终点，会消耗厂商额度。
+1. 更新依赖 `uv pip install -r backend/requirements.txt`。可先运行 `uv run python -m backend.providers`，只请求上海一对起终点，会消耗厂商额度。
 2. 重启后端，刷新网页，进入「参数设置 → 距离模式」，选择已配置的厂商。默认仍为模拟直线，打开网页不会消耗额度。环境变量优先于 .env。更换厂商后重启并刷新。
 3. 核对额度、费用及数据存储许可，再确认计算。1500 单加仓库需要 2,251,500 个非对角点对，批量请求还可能包含对角线和重复点对。计费以厂商为准。可选 MAP_QPS（默认 1）限制单次构建的请求频率，点对并发额度另算。首次全量获取可能需要数小时甚至更久。保持页面打开，暂停或中断后重新提交即可续算。
 4. 站点为上海模拟 GCJ-02 经纬度，在 backend/providers.py 的 sites 中生成。内部按经度、纬度存储，百度指定 gcj02，百度和腾讯请求使用纬度、经度。插单按顺序选用 100 个备用站点。距离为驾车米数，图上仅示意配送顺序。示例不提供真实客户地址导入。

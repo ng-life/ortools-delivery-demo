@@ -80,3 +80,27 @@ em{width:auto;min-width:26px;padding:0 5px;border-radius:12px}
 select{display:block;width:100%;padding:10px;margin-top:6px;border:1px solid #ced7e5;border-radius:8px;background:white}
 #fields .wide{grid-column:1/-1;line-height:1.65}
 @media(max-width:600px){main>section{flex-wrap:wrap;height:auto;padding:12px 0;gap:6px}h1{width:100%}#run{margin-left:auto}}
+#substats{display:flex;flex-wrap:wrap;gap:14px;padding:10px 18px;margin:-8px 0 16px;background:white;border:1px solid #dfe6ee;border-radius:12px;font-size:13px;color:#4a586e}
+#substats b{color:#142039;margin-left:4px}
+#substats[hidden]{display:none}
+#draw-bar{position:absolute;top:14px;left:50%;transform:translateX(-50%);z-index:5;display:flex;align-items:center;gap:8px;padding:8px 14px;background:rgba(20,47,82,.94);color:white;border-radius:10px;box-shadow:0 6px 20px #142f5240;font-size:13px;white-space:nowrap}
+#draw-bar[hidden]{display:none}
+#draw-bar button{padding:5px 11px;font-size:12px;border-radius:6px;background:white;color:#142039;border:none}
+#draw-bar button.blue{background:#1061f9;color:white}
+dialog.wide-dialog{width:min(680px,95vw)}
+.rule-list{display:grid;gap:10px;margin-top:4px}
+.rule-row{display:grid;grid-template-columns:1fr auto;gap:8px 12px;padding:10px 12px;border:1px solid #dce3ee;border-radius:10px;background:#f8fafd;font-size:13px;align-items:center}
+.rule-row .rule-head{display:flex;align-items:center;gap:8px;font-weight:600;color:#142039}
+.rule-row .rule-dot{width:11px;height:11px;border-radius:50%;display:inline-block}
+.rule-row .rule-actions{display:flex;flex-wrap:wrap;gap:6px}
+.rule-row button{padding:5px 10px;font-size:12px;font-weight:500}
+.rule-row .rule-meta{grid-column:1/-1;color:#556278;font-size:12px;display:flex;flex-wrap:wrap;gap:12px}
+.rule-add{display:flex;gap:8px;align-items:center}
+.rule-add input{width:110px;margin-top:0;padding:8px 10px}
+.badge{display:inline-block;padding:1px 6px;border-radius:999px;font-size:11px;font-weight:600;background:#eef3fb;color:#36507a}
+.badge.home{background:#e6f6ef;color:#0e7a4e}
+.badge.zone{background:#edf2ff;color:#1265ff}
+.badge.warn{background:#fff0eb;color:#c93d1b}
+.drawing{cursor:crosshair!important}
+.note.warn-note{border:1px solid #e44534;background:#fff5f3}
+.note .out-txt{color:#d1301f}
