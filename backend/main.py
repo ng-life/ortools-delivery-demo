@@ -1,3 +1,4 @@
+from . import providers
 from .optimize import straight, exchange, improve, length
 from concurrent.futures import ProcessPoolExecutor
 from multiprocessing import get_context
@@ -53,6 +54,9 @@ def dataset(mode, size, extra=()):
     if mode == "straight":
         coords = points + list(extra)
         return coords,straight(coords),None
+    if mode in providers.SERVICES:
+        xy,gps = providers.sites(points)
+        return xy[:size],providers.matrix(mode,gps,size),gps[:size]
     if not ROAD_FILE.exists():
         raise HTTPException(422, "请按 README 生成道路矩阵后再使用路网模式。")
     with np.load(ROAD_FILE) as road:
@@ -60,8 +64,32 @@ def dataset(mode, size, extra=()):
                 road["gps"][:size].tolist())
 
 
+Vendor = Literal["amap","baidu","tencent"]
+
+
+@app.get("/api/maps")
+def maps():
+    try:
+        vendor,_ = providers.settings()
+    except HTTPException:
+        return {"vendor":None}
+    return dict(vendor=vendor,name=providers.SERVICES[vendor][0])
+
+
+class MatrixRequest(BaseModel):
+    confirm: bool = False
+    vendor: Vendor
+    size: int = Field(ge=1501,le=1601)
+
+
+@app.post("/api/maps/prepare")
+def prepare(req: MatrixRequest):
+    _,gps = providers.sites(points)
+    return providers.matrix(req.vendor,gps,req.size,prepare=True,inspect=not req.confirm)
+
+
 class Plan(BaseModel):
-    mode: Literal["straight","road"] = "straight"
+    mode: Literal["straight","road"] | Vendor = "straight"
     vehicles: int = Field(50, ge=1, le=100)
     capacity: int = Field(1000, ge=1, le=5000)
     demands: list[int] = Field(default=weights, min_length=1500, max_length=1600)
@@ -105,7 +133,23 @@ def solve_zone(ids,count,loads,capacity,distances):
     params.time_limit.FromMilliseconds(220)
     solution = model.SolveWithParameters(params)
     if not solution:
-        return []
+        # A different cost matrix can strand the greedy insertion heuristic.
+        # Balance heavy orders first, then insert at minimum directed cost.
+        seed = [[] for _ in range(count)]
+        used = [0]*count
+        for n in sorted(range(1,len(ids)), key=lambda i:-loads[ids[i]]):
+            v = min(range(count), key=used.__getitem__)
+            used[v] += loads[ids[n]]
+            if used[v] > capacity:
+                return []
+            route = [0,*seed[v],0]
+            _,index = min((distances[a][n]+distances[n][b]-distances[a][b],i)
+                          for i,(a,b) in enumerate(zip(route,route[1:])))
+            seed[v].insert(index,n)
+        assignment = model.ReadAssignmentFromRoutes(seed,True)
+        if not assignment:
+            return []
+        solution = model.SolveFromAssignmentWithParameters(assignment,params) or assignment
     routes = []
     for v in range(count):
         i = model.Start(v)

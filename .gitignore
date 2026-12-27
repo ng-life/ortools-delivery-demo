@@ -5,3 +5,5 @@ __pycache__/
 .env*
 backend/roads.npz
 *.pbf
+.matrix-cache/
+!.env.example

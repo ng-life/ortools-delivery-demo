@@ -24,7 +24,8 @@ function render(){
  }).join('')
 
  if(data.mode==='road') $(".note").textContent="© OpenStreetMap contributors · 路网里程 · 连线示意"
- city.innerHTML=(data.mode==='road'?'':base)+routes.map(({path},i)=>{
+ if(maps.vendor && data.mode===maps.vendor) $(".note").textContent=maps.name+" · 上海模拟站点 · 驾车距离 · 连线示意"
+ city.innerHTML=(data.mode==='straight'?base:'')+routes.map(({path},i)=>{
  const focus=selected===i
  const stops=path.slice(1,-1)
  return `<g data-id="${i}" opacity="${selected<0||focus?1:.06}">
@@ -73,7 +74,7 @@ function dispatch(){
  $('#fields').innerHTML=`
  <label class="wide">锁定已出发车辆（编号用逗号分隔）<input id="locked" placeholder="例如 1,3,5" value="${locked.join(',')}"></label>
  <label class="wide">新订单重量 (kg) · 留空仅优化未锁定车辆<input id="weight" type="number" min="1" max="${plan.capacity}"></label>
- ${data.mode==='road'?'<small class="wide">新订单使用下一个预生成道路站点。</small>':
+ ${data.mode!=='straight'?'<small class="wide">新订单使用下一个预生成站点。</small>':
  '<label>横坐标 (0–900)<input id="x" type="number" required min="0" max="900" value="320"></label><label>纵坐标 (0–540)<input id="y" type="number" required min="0" max="540" value="185"></label>'}
  <small class="wide">已新增 ${plan.demands.length-1500} / 100 单。锁定车辆的路线保持不变。</small>`
  $('p').textContent=''
@@ -97,7 +98,12 @@ function edit(orders){
  $('#fields').innerHTML=orders?plan.demands.map((d,i)=>field('订单 '+(i+1)+' (kg)',d,5000)).join(''):field('可用车辆 (辆)',plan.vehicles,100)+field('单车载重 (kg)',plan.capacity,5000)
  if(!orders){
    $('#fields').insertAdjacentHTML('beforeend','<label>距离模式<select><option value="straight">模拟直线</option><option value="road">OSM 道路</option></select></label>')
+   if(maps.vendor) $('select').add(new Option(maps.name+'驾车',maps.vendor))
+   $('#fields').insertAdjacentHTML('beforeend','<small class="wide"></small>')
+   const hint=$('#fields .wide')
+   $('select').onchange=()=>hint.textContent=!maps.vendor?'高德、百度、腾讯可在后端配置 MAP_PROVIDER 和 MAP_KEY。':$('select').value===maps.vendor?'上海模拟站点 · 按厂商配额计费，首次使用前将确认计算规模。':''
    $('select').value=plan.mode||'straight'
+   $('select').onchange()
  }
  $('p').textContent='' 
  dialog.showModal()
@@ -115,6 +121,36 @@ $('#orders').onclick=()=>edit(true)
 $('#settings').onclick=()=>edit(false)
 $('#close').onclick=()=>dialog.close()
 $('#run').onclick=()=>solve(plan)
+let maps={}
+async function prepare(size){
+ const request=async confirm=>{
+   const res=await fetch('/api/maps/prepare',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({vendor:maps.vendor,size,confirm})})
+   const state=await res.json()
+   if(!res.ok) throw Error(state.detail||'获取距离矩阵失败')
+   return state
+ }
+ let state=await request(false)
+ if(!state.remaining) return true
+ if(!confirm(maps.name+'驾车矩阵还需计算 '+state.remaining.toLocaleString()+' 个有向点对。批次可能含重复或自身点对，可能产生费用并耗时数小时。确认已核对额度和缓存许可，继续？'))return false
+ let paused=false
+ const pause=document.createElement('button')
+ pause.type='button'
+ pause.textContent='暂停'
+ pause.onclick=()=>{paused=true;pause.textContent='正在暂停…'}
+ $('p').after(pause)
+ dialog.oncancel=e=>{e.preventDefault();pause.click()}
+ try{
+   while(state.remaining && !paused){
+     $('p').textContent='已计算 '+(state.total-state.remaining).toLocaleString()+' / '+state.total.toLocaleString()+' 对，保持页面打开'
+     state=await request(true)
+   }
+   $('p').textContent=paused?'已暂停，重新提交可续算。':'矩阵已就绪，正在规划…'
+   return !paused
+ }finally{
+   pause.remove()
+   dialog.oncancel=null
+ }
+}
 async function solve(next,change=null){
  if(!change && locked.length && !confirm('全量重算将解除车辆锁定，是否继续？'))return
  const status=$('#state')
@@ -122,6 +158,11 @@ async function solve(next,change=null){
  status.textContent='正在规划…'
  document.querySelectorAll('button').forEach(b=>b.disabled=true)
  try{
+ if(maps.vendor && next.mode===maps.vendor){
+   const size=1+(next.demands?.length||1500)+(change?.weight?1:0)
+   if(size>1601)throw Error('最多新增 100 单')
+   if(!await prepare(size)){status.textContent='保留原方案';return}
+ }
  const res=await fetch(change?'/api/dispatch':'/api/solve',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...next,...change})})
  const result=await res.json()
  if(!res.ok)throw Error(typeof result.detail==='string'?result.detail:'请检查参数')
@@ -146,4 +187,5 @@ async function solve(next,change=null){
  }
 }
 icons()
+fetch('/api/maps').then(r=>r.json()).then(config=>{maps=config}).catch(()=>{})
 solve(plan)

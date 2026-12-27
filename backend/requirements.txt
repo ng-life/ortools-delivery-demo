@@ -2,3 +2,5 @@ fastapi==0.168.5
 ortools==9.15.6755
 uvicorn==0.58.0
 numpy==2.5.5
+filelock==4.7.0
+python-dotenv==1.2.5
