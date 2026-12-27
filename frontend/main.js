@@ -18,7 +18,7 @@ function render(){
  ].map(([icon,label,n,u],i)=>`<div style="--c:${colors[[0,1,3,2][i]]}"><i data-lucide="${icon}"></i><div>${label}<br><b>${n}</b> ${u}</div></div>`).join('')
  $('#list').innerHTML=routes.map(({path,load,meters},i)=>{
  const pct=Math.round(load/plan.capacity*100)
- return `<button class="card" style="--c:${colors[i]}" aria-pressed="${selected===i}"><div><i data-lucide="truck"></i><b>车辆 ${String(i+1).padStart(2,'0')}</b><strong>${km(meters)} km</strong></div>
+ return `<button class="card" style="--c:${colors[i]}" aria-pressed="${selected===i}"><div><i data-lucide="truck"></i><b>${locked.includes(i+1)?'已锁定 ':''}车辆 ${String(i+1).padStart(2,'0')}</b><strong>${km(meters)} km</strong></div>
  <div>装载率 <progress max="100" value="${pct}"></progress>${load} / ${plan.capacity} kg <b>${pct}%</b></div>
  <div>${path.length-2} 单 · 配送顺序 ${path.slice(1,selected===i?-1:4).map(n=>`<em>${n}</em>`).join(' → ')}${selected===i?"":" …"}</div></button>`
  }).join('')
@@ -67,6 +67,30 @@ $('#plus').onclick=()=>view(zoom*1.4)
 $('#minus').onclick=()=>view(zoom/1.4)
 $('#reset').onclick=()=>view(1)
 $('#all').onclick=$('#home').onclick=()=>{view(1);if(data)select(-1)}
+let locked=[]
+function dispatch(){
+ $('dialog h2').textContent='动态调度'
+ $('#fields').innerHTML=`
+ <label class="wide">锁定已出发车辆（编号用逗号分隔）<input id="locked" placeholder="例如 1,3,5" value="${locked.join(',')}"></label>
+ <label class="wide">新订单重量 (kg) · 留空仅优化未锁定车辆<input id="weight" type="number" min="1" max="${plan.capacity}"></label>
+ ${data.mode==='road'?'<small class="wide">新订单使用下一个预生成道路站点。</small>':
+ '<label>横坐标 (0–900)<input id="x" type="number" required min="0" max="900" value="320"></label><label>纵坐标 (0–540)<input id="y" type="number" required min="0" max="540" value="185"></label>'}
+ <small class="wide">已新增 ${plan.demands.length-1500} / 100 单。锁定车辆的路线保持不变。</small>`
+ $('p').textContent=''
+ dialog.showModal()
+ $('form').onsubmit=e=>{
+   e.preventDefault()
+   const ids=$('#locked').value.split(/[,， ]+/).filter(Boolean).map(Number)
+   if(ids.some(n=>!Number.isInteger(n)||n<1||n>data.routes.length)){
+     $('p').textContent='请检查车辆编号'
+     return
+   }
+   const weight=Number($('#weight').value)||null
+   const point=weight && data.mode==='straight'?[+$('#x').value,+$('#y').value]:null
+   solve(plan,{paths:data.routes.map(r=>r.path),locked:ids,weight,point})
+ }
+}
+$('#dispatch').onclick=dispatch
 function edit(orders){
  $('dialog h2').textContent=orders?'订单管理':'参数设置'
  const field=(name,value,max)=>`<label>${name}<input type="number" required min="1" max="${max}" value="${value}"></label>`
@@ -79,7 +103,11 @@ function edit(orders){
  dialog.showModal()
  $('form').onsubmit=e=>{
  e.preventDefault()
- const values=Array.from(document.querySelectorAll('input'),el=>el.valueAsNumber)
+ const values=Array.from(document.querySelectorAll('#fields input'),el=>el.valueAsNumber)
+ if(!orders && plan.demands?.length>1500 && $('select').value!==data.mode){
+   $('p').textContent='已有新增站点，请刷新恢复默认订单后再切换地图。'
+   return
+ }
  solve({...plan,...(orders?{demands:values}:{mode:$('select').value,vehicles:values[0],capacity:values[1]})})
  }
 }
@@ -87,20 +115,23 @@ $('#orders').onclick=()=>edit(true)
 $('#settings').onclick=()=>edit(false)
 $('#close').onclick=()=>dialog.close()
 $('#run').onclick=()=>solve(plan)
-async function solve(next){
+async function solve(next,change=null){
+ if(!change && locked.length && !confirm('全量重算将解除车辆锁定，是否继续？'))return
  const status=$('#state')
  status.classList.remove('failed')
- status.textContent='正在规划 1500 单…'
+ status.textContent='正在规划…'
  document.querySelectorAll('button').forEach(b=>b.disabled=true)
  try{
- const res=await fetch('/api/solve',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(next)})
+ const res=await fetch(change?'/api/dispatch':'/api/solve',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...next,...change})})
  const result=await res.json()
  if(!res.ok)throw Error(typeof result.detail==='string'?result.detail:'请检查参数')
  data=result
- plan={...next,demands:data.demands}
- selected=-1
+ plan={...next,demands:data.demands,extra:data.extra||next.extra||[]}
+ locked=change?.locked||[]
+ selected=change?.weight?data.routes.findIndex(r=>r.path.includes(data.demands.length)):-1
  render()
- $("#list").scrollTop=0
+ if(selected>=0) $('.card[aria-pressed=true]').scrollIntoView({block:'nearest'})
+ else $("#list").scrollTop=0
  view(1)
  dialog.close()
  status.innerHTML='<span>●</span> OR-Tools 在线 · '+data.seconds+' 秒'
@@ -111,6 +142,7 @@ async function solve(next){
  }finally{
  document.querySelectorAll('button').forEach(b=>b.disabled=false)
  $('#orders').disabled=!data
+ $('#dispatch').disabled=!data
  }
 }
 icons()

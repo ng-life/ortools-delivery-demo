@@ -55,3 +55,26 @@ class Delivery(unittest.TestCase):
             self.assertEqual(r["meters"],length(r["path"],d))
             self.assertLessEqual(r["load"],1000)
         print("OSM",len(result["routes"]),sum(r["meters"] for r in result["routes"]))
+
+    def test_dispatch(self):
+        from backend.main import Dispatch, dispatch, ROAD_FILE
+        paths = [[0,*range(i,i+30),0] for i in range(1,1501,30)]
+        payload = dict(paths=paths,locked={1},demands=[30]*1500,weight=55,point=(130,270))
+        for mode in (["straight","road"] if ROAD_FILE.exists() else ["straight"]):
+            state = dict(payload,mode=mode,point=None if mode=="road" else payload["point"])
+            for weight in [55,42,None]:
+                state.update(weight=weight)
+                result = dispatch(Dispatch(**state))
+                current = [r["path"] for r in result["routes"]]
+                self.assertEqual(paths[0],current[0])
+                self.assertEqual(sorted(i for p in current for i in p[1:-1]),
+                                 list(range(1,len(result["demands"])+1)))
+                for route in result["routes"]:
+                    self.assertEqual(route["load"],sum(result["demands"][i-1] for i in route["path"] if i))
+                    self.assertLessEqual(route["load"],1000)
+                state.update(paths=current,demands=result["demands"],extra=result["extra"])
+            self.assertEqual(len(result["demands"]),1502)
+        with self.assertRaises(HTTPException):
+            dispatch(Dispatch(**dict(payload,locked=set(range(1,51)))))
+        with self.assertRaises(HTTPException):
+            dispatch(Dispatch(**dict(payload,paths=paths[:-1])))
