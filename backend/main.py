@@ -1,3 +1,7 @@
+from concurrent.futures import ProcessPoolExecutor
+from multiprocessing import get_context
+from os import getenv
+from itertools import repeat
 from math import hypot
 from fastapi import FastAPI, HTTPException
 from ortools.constraint_solver import pywrapcp, routing_enums_pb2
@@ -7,6 +11,9 @@ app = FastAPI(title="配送分车")
 # Simulated city grid, one unit = 20 metres
 from random import Random
 from time import perf_counter
+
+workers = max(1, min(8, int(getenv("ZONE_WORKERS", "2"))))
+pool = ProcessPoolExecutor(workers, mp_context=get_context("spawn"))
 
 rng = Random(1500)
 points = [(450,270)] + [(x+rng.randint(-5,5),y+rng.randint(-5,5))
@@ -48,9 +55,13 @@ def solve(plan: Plan):
     if min(plan.demands) < 1 or max(loads) > plan.capacity or sum(loads) > plan.capacity * plan.vehicles:
         raise HTTPException(422, "请检查订单重量，或增加车辆数、单车载重。")
     start = perf_counter()
+    zones = list(partition(list(range(1,len(points))), plan.vehicles,loads,plan.capacity))
+    batches = pool.map(solve_zone, *zip(*zones), repeat(loads), repeat(plan.capacity))
     routes = []
-    for ids,count in partition(list(range(1,len(points))), plan.vehicles,loads,plan.capacity):
-        routes.extend(solve_zone(ids,count,loads,plan.capacity))
+    for zone, batch in enumerate(batches):
+        if not batch:
+            raise HTTPException(422, f"分区 {zone+1} 未找到可行解，请增加运力。")
+        routes.extend(dict(route, zone=zone+1) for route in batch)
     return dict(routes=routes,points=points,demands=plan.demands,seconds=round(perf_counter()-start,3))
 
 
@@ -70,7 +81,7 @@ def solve_zone(ids,count,loads,capacity):
     params.time_limit.FromMilliseconds(220)
     solution = model.SolveWithParameters(params)
     if not solution:
-        raise HTTPException(422, "限时内未找到可行路线，请增加运力后重试。")
+        return []
     routes = []
     for v in range(count):
         i = model.Start(v)

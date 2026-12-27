@@ -1,0 +1,24 @@
+import unittest
+from fastapi import HTTPException
+from backend.main import solve, Plan
+
+
+class Delivery(unittest.TestCase):
+    def test_fleet(self):
+        result = solve(Plan())
+        routes = result["routes"]
+        print(result["seconds"], "s", sum(r["meters"] for r in routes), "m")
+        self.assertEqual(len(routes), 50)
+        self.assertEqual(len({r["zone"] for r in routes}), 16)
+        stops = []
+        for route in routes:
+            path = route["path"]
+            self.assertEqual((path[0], path[-1]), (0,0))
+            stops.extend(path[1:-1])
+            self.assertEqual(route["load"], sum(result["demands"][i-1] for i in path[1:-1]))
+            self.assertLessEqual(route["load"], 1000)
+        self.assertEqual(sorted(stops), list(range(1,1501)))
+
+    def test_overload(self):
+        with self.assertRaises(HTTPException):
+            solve(Plan(vehicles=2))
