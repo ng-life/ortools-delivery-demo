@@ -1,0 +1,84 @@
+from math import hypot
+from fastapi import FastAPI, HTTPException
+from ortools.constraint_solver import pywrapcp, routing_enums_pb2
+from pydantic import BaseModel, Field
+
+app = FastAPI(title="配送分车")
+# Simulated city grid, one unit = 20 metres
+from random import Random
+from time import perf_counter
+
+rng = Random(1500)
+points = [(450,270)] + [(x+rng.randint(-5,5),y+rng.randint(-5,5))
+                        for x in range(58,858,16) for y in range(38,518,16)]
+
+weights = [rng.randint(20,38) for _ in range(1500)]
+
+
+def partition(ids, vehicles, loads, capacity):
+    # Split along the longer axis, targeting proportional demand.
+    if vehicles <= 5:
+        yield [0, *ids], vehicles
+        return
+    axis = max(range(2), key=lambda a:max(points[i][a] for i in ids)-min(points[i][a] for i in ids))
+    ids.sort(key=lambda i:points[i][axis])
+    left = vehicles // 2
+    total = sum(loads[i] for i in ids)
+    subtotal = 0
+    for k,i in enumerate(ids,1):
+        subtotal += loads[i]
+        if subtotal >= total * left / vehicles:
+            if subtotal > capacity * left or subtotal - loads[i]/2 > total * left / vehicles:
+                if total - subtotal + loads[i] <= capacity * (vehicles-left):
+                    k -= 1
+            break
+    yield from partition(ids[:k],left,loads,capacity)
+    yield from partition(ids[k:],vehicles-left,loads,capacity)
+
+
+class Plan(BaseModel):
+    vehicles: int = Field(50, ge=1, le=100)
+    capacity: int = Field(1000, ge=1, le=5000)
+    demands: list[int] = Field(default=weights, min_length=1500, max_length=1500)
+
+
+@app.post("/api/solve")
+def solve(plan: Plan):
+    loads = [0, *plan.demands]
+    if min(plan.demands) < 1 or max(loads) > plan.capacity or sum(loads) > plan.capacity * plan.vehicles:
+        raise HTTPException(422, "请检查订单重量，或增加车辆数、单车载重。")
+    start = perf_counter()
+    routes = []
+    for ids,count in partition(list(range(1,len(points))), plan.vehicles,loads,plan.capacity):
+        routes.extend(solve_zone(ids,count,loads,plan.capacity))
+    return dict(routes=routes,points=points,demands=plan.demands,seconds=round(perf_counter()-start,3))
+
+
+def solve_zone(ids,count,loads,capacity):
+    local = [points[i] for i in ids]
+    manager = pywrapcp.RoutingIndexManager(len(local), count, 0)
+    model = pywrapcp.RoutingModel(manager)
+    node = manager.IndexToNode
+    distances = [[round(hypot(x-a, y-b)*20) for a,b in local] for x,y in local]
+    cost = model.RegisterTransitMatrix(distances)
+    model.SetArcCostEvaluatorOfAllVehicles(cost)
+    demand = model.RegisterUnaryTransitCallback(lambda i: loads[ids[node(i)]])
+    model.AddDimensionWithVehicleCapacity(demand, 0, [capacity]*count, True, "Load")
+    params = pywrapcp.DefaultRoutingSearchParameters()
+    params.first_solution_strategy = routing_enums_pb2.FirstSolutionStrategy.PARALLEL_CHEAPEST_INSERTION
+    params.local_search_metaheuristic = routing_enums_pb2.LocalSearchMetaheuristic.GUIDED_LOCAL_SEARCH
+    params.time_limit.FromMilliseconds(220)
+    solution = model.SolveWithParameters(params)
+    if not solution:
+        raise HTTPException(422, "限时内未找到可行路线，请增加运力后重试。")
+    routes = []
+    for v in range(count):
+        i = model.Start(v)
+        path = [0]
+        while not model.IsEnd(i):
+            i = solution.Value(model.NextVar(i))
+            path.append(node(i))
+        if len(path) > 2:
+            routes.append(dict(path=[ids[n] for n in path], load=sum(loads[ids[n]] for n in path),
+                               meters=sum(distances[a][b] for a,b in zip(path,path[1:]))))
+    return routes

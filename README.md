@@ -1,0 +1,30 @@
+# OR-Tools 配送分车示例
+
+使用 Python 3.12 和 Node.js 22 或更高版本的 Node.js。在项目根目录打开两个终端。
+
+## 终端一 · FastAPI 后端
+
+    python -m venv .venv
+    source .venv/bin/activate
+    pip install -r backend/requirements.txt
+    uvicorn backend.main:app --port 8000
+
+Windows PowerShell 激活命令为 .venv\Scripts\Activate.ps1。接口文档见 http://127.0.0.1:8000/docs 。
+
+## 终端二 · Web 前端
+
+    cd frontend
+    npm ci
+    npm run dev
+
+打开 http://localhost:5173 。Vite 将 /api 请求转发到 8000 端口。独立部署时运行 npm run build 并托管 dist，配置反向代理将 /api/ 原路径转发至 FastAPI。
+
+## 示例操作
+
+- 选择车辆高亮路线。编号对应订单，配送顺序从左到右，车辆均从配送中心出发并返回。
+- 在订单管理中修改重量，在参数设置中修改可用车数及单车载重。可尝试将车数调至 2 测试运力不足。刷新恢复默认数据。
+- POST /api/solve 接收 JSON，例如 `{"vehicles":50,"capacity":1000}`。可选 demands 数组按订单编号提供 1500 个正整数重量（kg）。空对象使用默认配置。返回 points 坐标、demands 和 routes，path 中 0 表示仓库，meters 包含返程，load 为总载重。
+- backend/main.py 定义模拟坐标与重量。每单位 20 米，以欧氏距离取整至米构造成本矩阵。沿较长坐标轴按货重比例递归分区，每区最多 5 辆车。OR-Tools 在每区 220 毫秒搜索时限内尝试最小化区内总里程。分区可能导致局部无解，限时搜索的结果也可能略有波动，每个订单必须由一辆车完整配送，车辆可闲置。平均装载率仅统计出车车辆。启发式求解不保证全局最优。
+- 示意图无真实地理定位，未考虑道路、交通、时间窗或服务时间。接入真实业务时需要替换坐标、底图和路网距离矩阵。
+
+默认使用固定随机种子生成 1500 单，重量 20–38 kg，共 43299 kg。50 辆车各限载 1000 kg。总览隐藏仓库往返线，点击车辆显示往返线和站序，车辆卡片中的数字为订单编号。总里程始终包含往返仓库距离。
